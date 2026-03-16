@@ -1,0 +1,225 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================================
+// ENUMS
+// ==================================
+
+enum GeneralRole {
+  student
+  admin
+}
+
+enum BoardRole {
+  leader
+  manager
+  member
+  observer
+}
+
+enum Priority {
+  low
+  medium
+  high
+}
+
+// ==================================
+// USER
+// ==================================
+
+model User {
+  id           String      @id @default(uuid())
+  name         String
+  nimNip       String      @unique @map("nim_nip")
+  passwordHash String      @map("password_hash")
+  generalRole  GeneralRole @default(student) @map("general_role")
+  avatarData   Bytes?      @map("avatar_data")
+  lastActive   DateTime    @default(now()) @map("last_active")
+  createdAt    DateTime    @default(now()) @map("created_at")
+
+  // Relations
+  notifications      Notification[] @relation("NotificationRecipient")
+  sentNotifications  Notification[] @relation("NotificationActor")
+  boardMembers       BoardMember[]
+  createdBoards      Board[]        @relation("BoardCreator")
+  createdTasks       Task[]         @relation("TaskCreator")
+  assignedTasks      TaskAssignee[]
+  sentInvitations    Invitation[]   @relation("InvitationInviter")
+  receivedInvitations Invitation[]   @relation("InvitationInvitee")
+  activityLogs       ActivityLog[]
+
+  @@map("users")
+}
+
+// ==================================
+// BOARD
+// ==================================
+
+model Board {
+  id          String    @id @default(uuid())
+  title       String
+  description String    @default("")
+  deadline    DateTime?
+  createdAt   DateTime  @default(now()) @map("created_at")
+  lastActive  DateTime  @default(now()) @map("last_active")
+
+  // Relations
+  createdBy   String    @map("created_by")
+  creator     User      @relation("BoardCreator", fields: [createdBy], references: [id])
+  columns     Column[]
+  tasks       Task[]
+  members      BoardMember[]
+  activityLogs ActivityLog[]
+  invitations  Invitation[]
+
+  @@map("boards")
+}
+
+// ==================================
+// BOARD MEMBER
+// ==================================
+
+model BoardMember {
+  boardId String    @map("board_id")
+  userId  String    @map("user_id")
+  role    BoardRole @default(member)
+
+  board   Board     @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  user    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([boardId, userId])
+  @@map("board_members")
+}
+
+// ==================================
+// COLUMN
+// ==================================
+
+model Column {
+  id      String @id @default(uuid())
+  boardId String @map("board_id")
+  title   String
+  order   Int    @default(0)
+
+  board   Board  @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  tasks   Task[]
+
+  @@map("columns")
+}
+
+// ==================================
+// TASK
+// ==================================
+
+model Task {
+  id          String    @id @default(uuid())
+  boardId     String    @map("board_id")
+  columnId    String    @map("column_id")
+  title       String
+  description String?
+  priority    Priority  @default(medium)
+  tags        String[]  @default([])
+  deadline    DateTime?
+  order       Int       @default(0)
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  createdBy   String    @map("created_by")
+  creator     User      @relation("TaskCreator", fields: [createdBy], references: [id])
+  board       Board     @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  column      Column    @relation(fields: [columnId], references: [id], onDelete: Cascade)
+  assignees   TaskAssignee[]
+  activityLogs ActivityLog[]
+
+  @@map("tasks")
+}
+
+// ==================================
+// TASK ASSIGNEE (many-to-many)
+// ==================================
+
+model TaskAssignee {
+  taskId String @map("task_id")
+  userId String @map("user_id")
+
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, userId])
+  @@map("task_assignees")
+}
+
+// ==================================
+// ACTIVITY LOG
+// ==================================
+
+model ActivityLog {
+  id           String   @id @default(uuid())
+  boardId      String   @map("board_id")
+  taskId       String?  @map("task_id")
+  taskTitle    String?  @map("task_title")
+  actorId      String   @map("actor_id")
+  fromColumnId String?  @map("from_column_id")
+  toColumnId   String?  @map("to_column_id")
+  action       String   @default("moved") // moved | added | deleted | updated
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  board        Board    @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  task         Task?    @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  actor        User     @relation(fields: [actorId], references: [id])
+
+  @@map("activity_logs")
+}
+
+// ==================================
+// NOTIFICATION
+// ==================================
+
+enum InvitationStatus {
+  pending
+  accepted
+  rejected
+}
+
+model Notification {
+  id           String   @id @default(uuid())
+  userId       String   @map("user_id")
+  actorId      String?  @map("actor_id")
+  content      String
+  boardTitle   String   @map("board_title")
+  read         Boolean  @default(false)
+  invitationId String?  @map("invitation_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user       User        @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  actor      User?       @relation("NotificationActor", fields: [actorId], references: [id])
+  invitation Invitation? @relation(fields: [invitationId], references: [id], onDelete: SetNull)
+
+  @@map("notifications")
+}
+
+model Invitation {
+  id         String           @id @default(uuid())
+  boardId    String           @map("board_id")
+  inviterId  String           @map("inviter_id")
+  inviteeId  String           @map("invitee_id")
+  role       BoardRole        @default(member)
+  status     InvitationStatus @default(pending)
+  createdAt  DateTime         @default(now()) @map("created_at")
+  updatedAt  DateTime         @updatedAt @map("updated_at")
+
+  board    Board          @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  inviter  User           @relation("InvitationInviter", fields: [inviterId], references: [id])
+  invitee  User           @relation("InvitationInvitee", fields: [inviteeId], references: [id])
+  notifications Notification[]
+
+  @@map("invitations")
+}

@@ -3,10 +3,10 @@ import { z } from 'zod';
 export const createBoardSchema = z.object({
     title: z.string().min(1, 'Judul wajib diisi').max(100),
     description: z.string().max(500).optional(),
-    deadline: z.string().datetime().optional(),
+    deadline: z.string().optional(),
     statuses: z
         .array(z.string().min(1))
-        .min(2, 'Minimal 2 status')
+        .min(1, 'Minimal 1 status')
         .max(10, 'Maksimal 10 status')
         .default(['Backlog', 'Todo', 'Doing', 'Done']),
 });
@@ -14,7 +14,7 @@ export const createBoardSchema = z.object({
 export const updateBoardSchema = z.object({
     title: z.string().min(1).max(100).optional(),
     description: z.string().max(500).optional(),
-    deadline: z.string().datetime().nullable().optional(),
+    deadline: z.string().nullable().optional(),
 });
 
 export const createColumnSchema = z.object({
@@ -35,7 +35,7 @@ export const createTaskSchema = z.object({
     description: z.string().optional(),
     priority: z.enum(['low', 'medium', 'high']).default('medium'),
     tags: z.array(z.string()).optional().default([]),
-    deadline: z.string().datetime().optional(),
+    deadline: z.string().optional(),
     columnId: z.string().min(1, 'Column ID wajib'),
     assigneeIds: z.array(z.string()).optional().default([]),
 });
@@ -45,7 +45,7 @@ export const updateTaskSchema = z.object({
     description: z.string().optional(),
     priority: z.enum(['low', 'medium', 'high']).optional(),
     tags: z.array(z.string()).optional(),
-    deadline: z.string().datetime().nullable().optional(),
+    deadline: z.string().nullable().optional(),
     assigneeIds: z.array(z.string()).optional(),
 });
 

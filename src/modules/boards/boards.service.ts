@@ -12,9 +12,41 @@ import { getIO } from '../../sockets';
 import { prisma } from '../../config/database';
 import { invitationsService } from '../invitations/invitations.service';
 
-// ==============================
 // HELPERS - SERIALIZE
 // ==============================
+function serializeTask(t: any) {
+    if (!t) return null;
+    
+    // Explicitly map assignees to a simple list of string IDs.
+    // This is the CRITICAL fix for the "non-serializable value" Redux error.
+    let assigneeIds: string[] = [];
+    if (t.assignees && Array.isArray(t.assignees)) {
+        assigneeIds = t.assignees.map((a: any) => {
+            if (typeof a === 'string') return a;
+            // Check for Prisma's join structure (TaskAssignee -> User)
+            if (a.user && a.user.id) return String(a.user.id);
+            // Check for direct userId field
+            if (a.userId) return String(a.userId);
+            // Check for direct user object if it was flattened
+            if (a.id) return String(a.id);
+            return null;
+        }).filter((id: string | null): id is string => id !== null);
+    }
+
+    return {
+        id: t.id,
+        title: t.title,
+        description: t.description || "",
+        priority: t.priority,
+        tags: Array.isArray(t.tags) ? t.tags : [],
+        deadline: t.deadline,
+        columnId: t.columnId,
+        createdBy: t.createdBy,
+        createdAt: t.createdAt,
+        assignees: assigneeIds,
+    };
+}
+
 function serializeBoard(board: any) {
     if (!board) return null;
 
@@ -35,23 +67,7 @@ function serializeBoard(board: any) {
     // Map tasks to Record
     const tasksRecord: Record<string, any> = {};
     board.tasks.forEach((t: any) => {
-        tasksRecord[t.id] = {
-            id: t.id,
-            title: t.title,
-            description: t.description,
-            priority: t.priority,
-            tags: t.tags,
-            deadline: t.deadline,
-            columnId: t.columnId,
-            createdBy: t.createdBy,
-            createdAt: t.createdAt,
-            assignees: t.assignees.map((a: any) => ({
-                id: a.user.id,
-                name: a.user.name,
-                nim_nip: a.user.nimNip,
-                has_avatar: !!a.user.avatarData,
-            })),
-        };
+        tasksRecord[t.id] = serializeTask(t);
     });
 
     return {
@@ -196,7 +212,17 @@ export const boardsService = {
             throw new AppError('Akses ditolak', 403);
         }
 
-        return boardsRepository.updateColumn(columnId, data);
+        const col = await boardsRepository.updateColumn(columnId, data);
+
+        try {
+            const io = getIO();
+            io.to(`board:${boardId}`).emit('column:updated', { 
+                columnId, 
+                title: data.title 
+            });
+        } catch (_) { /* socket may not be initialized in tests */ }
+
+        return col;
     },
 
     async deleteColumn(boardId: string, columnId: string, userId: string) {
@@ -291,10 +317,12 @@ export const boardsService = {
         try {
             const io = getIO();
             const fullTask = await boardsRepository.findTask(task.id);
-            io.to(`board:${boardId}`).emit('task:added', { task: fullTask, log });
+            const serializedTask = serializeTask(fullTask);
+            io.to(`board:${boardId}`).emit('task:added', { task: serializedTask, log });
         } catch (_) { /* socket may not be initialized in tests */ }
 
-        return { task: await boardsRepository.findTask(task.id), log };
+        const finalTask = await boardsRepository.findTask(task.id);
+        return { task: serializeTask(finalTask), log };
     },
 
     async updateTask(boardId: string, taskId: string, dto: UpdateTaskDto, userId: string) {
@@ -322,6 +350,7 @@ export const boardsService = {
         await boardsRepository.touchLastActive(boardId);
 
         const updated = await boardsRepository.findTask(taskId);
+        const serializedTask = serializeTask(updated);
 
         const log = await boardsRepository.createActivityLog({
             boardId,
@@ -333,10 +362,10 @@ export const boardsService = {
 
         try {
             const io = getIO();
-            io.to(`board:${boardId}`).emit('task:updated', { task: updated, log });
+            io.to(`board:${boardId}`).emit('task:updated', { task: serializedTask, log });
         } catch (_) { /* */ }
 
-        return { task: updated, log };
+        return { task: serializedTask, log };
     },
 
     async deleteTask(boardId: string, taskId: string, userId: string) {
@@ -451,6 +480,13 @@ export const boardsService = {
             }
             if (role === 'leader') {
                 throw new AppError('Pengelola tidak bisa mengangkat anggota menjadi Ketua', 403);
+            }
+        }
+
+        if (targetMember.role === 'leader' && role !== 'leader') {
+            const leaderCount = await boardsRepository.countLeaders(boardId);
+            if (leaderCount <= 1) {
+                throw new AppError('Minimal harus ada satu Ketua di dalam proyek', 400);
             }
         }
 

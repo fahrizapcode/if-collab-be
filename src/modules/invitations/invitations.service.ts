@@ -38,11 +38,14 @@ export const invitationsService = {
             data: {
                 userId: inviteeId,
                 actorId: inviterId,
-                content: `Kamu diundang ke proyek "${board.title}" sebagai ${role}`,
+                content: `Kamu diundang ke proyek “${board.title}” sebagai ${role}`,
                 boardTitle: board.title,
                 invitationId: invitation.id,
             } as any,
         });
+
+        // Limit to 10 notifications
+        await cleanupNotifications(inviteeId);
 
         // Create activity log
         await boardsRepository.createActivityLog({
@@ -51,15 +54,17 @@ export const invitationsService = {
             action: `invitation_sent:${inviteeId}`,
         });
 
-        // Emit socket
-        try {
-            const io = getIO();
-            const notificationWithActor = await (prisma as any).notification.findUnique({
-                where: { id: notification.id },
-                include: { actor: true },
-            });
-            io.to(`user:${inviteeId}`).emit('notification:new', notificationWithActor);
-        } catch (_) { /* */ }
+        // Emit socket specifically to the invitee's room
+        if (inviteeId) {
+            try {
+                const io = getIO();
+                const notificationWithActor = await (prisma as any).notification.findUnique({
+                    where: { id: notification.id },
+                    include: { actor: true },
+                });
+                io.to(`user:${inviteeId}`).emit('notification:new', notificationWithActor);
+            } catch (_) { /* */ }
+        }
 
         return invitation;
     },
@@ -71,6 +76,12 @@ export const invitationsService = {
         if (invitation.status !== 'pending') throw new AppError('Undangan sudah diproses', 400);
 
         if (status === 'accepted') {
+            // Check if already a member first to provide a clear error message
+            const existingMember = await prisma.boardMember.findUnique({
+                where: { boardId_userId: { boardId: invitation.boardId, userId: userId } }
+            });
+            if (existingMember) throw new AppError('Anda sudah memasuki proyek ini', 400);
+
             await prisma.$transaction(async (tx) => {
                 await (tx as any).invitation.update({
                     where: { id: invitationId },
@@ -83,10 +94,13 @@ export const invitationsService = {
                         role: invitation.role,
                     },
                 });
-                // Update notification
+                // Update notification text instead of deleting
                 await tx.notification.updateMany({
                     where: { invitationId } as any,
-                    data: { read: true },
+                    data: { 
+                        content: `Anda sudah menerima undangan proyek “${invitation.board.title}”`,
+                        read: true
+                    }
                 });
             });
 
@@ -104,9 +118,22 @@ export const invitationsService = {
                 io.to(`board:${invitation.boardId}`).emit('member:added', { member });
             } catch (_) { /* */ }
         } else {
-            await invitationsRepository.updateStatus(invitationId, 'rejected');
+            await prisma.$transaction(async (tx) => {
+                await (tx as any).invitation.update({
+                    where: { id: invitationId },
+                    data: { status: 'rejected' },
+                });
+                // Update notification text instead of deleting
+                await tx.notification.updateMany({
+                    where: { invitationId } as any,
+                    data: { 
+                        content: `Anda sudah menolak undangan proyek “${invitation.board.title}”`,
+                        read: true
+                    }
+                });
+            });
 
-            // Optional: Activity Log for rejection
+            // Activity Log
             await boardsRepository.createActivityLog({
                 boardId: invitation.boardId,
                 actorId: userId,
@@ -126,3 +153,22 @@ export const invitationsService = {
         return invitations.map((inv: any) => inv.inviteeId);
     },
 };
+
+// ==============================
+// HELPERS
+// ==============================
+
+async function cleanupNotifications(userId: string) {
+    const notifications = await prisma.notification.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true }
+    });
+
+    if (notifications.length > 10) {
+        const idsToDelete = notifications.slice(10).map(n => n.id);
+        await prisma.notification.deleteMany({
+            where: { id: { in: idsToDelete } }
+        });
+    }
+}

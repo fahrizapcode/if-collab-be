@@ -1,29 +1,38 @@
-import { Request, Response } from 'express';
+import { Response, NextFunction } from 'express';
+import { AuthRequest } from '../../middleware/auth';
 import { invitationsService } from './invitations.service';
 
 export const invitationsController = {
-    async getMyInvitations(req: Request, res: Response) {
-        const invitations = await invitationsService.getMyInvitations((req as any).userId);
-        res.json(invitations);
+    async getMyInvitations(req: AuthRequest, res: Response, next: NextFunction) {
+        try {
+            const invitations = await invitationsService.getMyInvitations(req.userId!);
+            res.json({ success: true, data: invitations });
+        } catch (err) { next(err); }
     },
 
-    async respond(req: Request, res: Response) {
-        const { invitationId } = req.params;
-        const { status } = req.body;
-        const result = await invitationsService.respondInvitation(invitationId as string, (req as any).userId, status);
-        res.json(result);
+    async respond(req: AuthRequest, res: Response, next: NextFunction) {
+        try {
+            const { invitationId } = req.params;
+            const { status } = req.body;
+            const result = await invitationsService.respondInvitation(invitationId as string, req.userId!, status);
+            res.json({ success: true, data: result });
+        } catch (err) { next(err); }
     },
 
-    async invite(req: Request, res: Response) {
-        const { boardId } = req.params;
-        const { userId, role } = req.body;
-        const invitation = await invitationsService.sendInvitation(boardId as string, userId, role, (req as any).userId);
-        res.status(201).json(invitation);
+    async invite(req: AuthRequest, res: Response, next: NextFunction) {
+        try {
+            const { boardId } = req.params;
+            const { userId, role } = req.body;
+            const invitation = await invitationsService.sendInvitation(boardId as string, userId, role, req.userId!);
+            res.status(201).json({ success: true, data: invitation });
+        } catch (err) { next(err); }
     },
 
-    async getBoardPendingInvitations(req: Request, res: Response) {
-        const { boardId } = req.params;
-        const inviteeIds = await invitationsService.getBoardPendingInvitations(boardId as string);
-        res.json(inviteeIds);
+    async getBoardPendingInvitations(req: AuthRequest, res: Response, next: NextFunction) {
+        try {
+            const { boardId } = req.params;
+            const inviteeIds = await invitationsService.getBoardPendingInvitations(boardId as string);
+            res.json({ success: true, data: inviteeIds });
+        } catch (err) { next(err); }
     },
 };

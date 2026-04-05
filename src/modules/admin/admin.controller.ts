@@ -51,5 +51,34 @@ export const adminController = {
         } catch (err) {
             next(err);
         }
+    },
+
+    async createUser(req: AuthRequest, res: Response, next: NextFunction) {
+        try {
+            const user = await adminService.createUser(req.body);
+            res.status(201).json({ success: true, data: user });
+        } catch (err) {
+            next(err);
+        }
+    },
+
+    async updateUser(req: AuthRequest, res: Response, next: NextFunction) {
+        try {
+            const { id } = req.params;
+            const updatedUser = await adminService.updateUser(id as string, req.body);
+            res.json({ success: true, data: updatedUser });
+        } catch (err) {
+            next(err);
+        }
+    },
+
+    async deleteUser(req: AuthRequest, res: Response, next: NextFunction) {
+        try {
+            const { id } = req.params;
+            await adminService.deleteUser(id as string);
+            res.json({ success: true, message: 'User berhasil dihapus' });
+        } catch (err) {
+            next(err);
+        }
     }
 };

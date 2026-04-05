@@ -1,4 +1,6 @@
 import { prisma } from '../../config/database';
+import bcrypt from 'bcryptjs';
+import { AppError } from '../../middleware/errorHandler';
 
 export const adminService = {
     async getStats() {
@@ -75,10 +77,12 @@ export const adminService = {
                 avatarData: true
             }
         }).then(users => users.map(u => ({
-            ...u,
+            id: u.id,
+            name: u.name,
+            nim_nip: u.nimNip,
+            general_role: u.generalRole,
             last_active: u.lastActive,
-            has_avatar: !!(u.avatarData && u.avatarData.length > 0),
-            avatarData: undefined // Don't send large blob
+            has_avatar: !!(u.avatarData && u.avatarData.length > 0)
         })));
     },
 
@@ -101,6 +105,82 @@ export const adminService = {
     async deleteBoard(boardId: string) {
         return await prisma.board.delete({
             where: { id: boardId }
+        });
+    },
+
+    async createUser(data: any) {
+        const { name, nim_nip, password } = data;
+        
+        const existing = await prisma.user.findUnique({ where: { nimNip: nim_nip } });
+        if (existing) throw new AppError('NIM/NIP sudah terdaftar', 400);
+
+        const passwordHash = await bcrypt.hash(password, 10);
+        const user = await prisma.user.create({
+            data: {
+                name,
+                nimNip: nim_nip,
+                passwordHash
+            },
+            select: {
+                id: true,
+                name: true,
+                nimNip: true,
+                generalRole: true,
+                createdAt: true,
+            }
+        });
+
+        return { 
+            id: user.id,
+            name: user.name,
+            nim_nip: user.nimNip,
+            general_role: user.generalRole,
+            createdAt: user.createdAt,
+            has_avatar: false 
+        };
+    },
+
+    async updateUser(id: string, data: any) {
+        const { name, nim_nip, password } = data;
+
+        if (nim_nip) {
+            const existing = await prisma.user.findFirst({
+                where: { nimNip: nim_nip, id: { not: id } }
+            });
+            if (existing) throw new AppError('NIM/NIP sudah terdaftar', 400);
+        }
+
+        const updateData: any = {};
+        if (name) updateData.name = name;
+        if (nim_nip) updateData.nimNip = nim_nip;
+        if (password) updateData.passwordHash = await bcrypt.hash(password, 10);
+
+        const user = await prisma.user.update({
+            where: { id },
+            data: updateData,
+            select: {
+                id: true,
+                name: true,
+                nimNip: true,
+                generalRole: true,
+                avatarData: true
+            }
+        });
+
+        return {
+            id: user.id,
+            name: user.name,
+            nim_nip: user.nimNip,
+            general_role: user.generalRole,
+            has_avatar: !!(user.avatarData && user.avatarData.length > 0)
+        };
+    },
+
+    async deleteUser(id: string) {
+        // Cascade deletion will be handled by Prisma if constraints are configured.
+        // Or we might need to manually handle things, but typically prisma handles it if onDelete: Cascade is present.
+        return await prisma.user.delete({
+            where: { id }
         });
     }
 };

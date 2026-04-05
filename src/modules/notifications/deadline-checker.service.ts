@@ -90,7 +90,7 @@ async function createAndEmitNotification(userId: string, content: string, boardT
         });
 
         const io = getIO();
-        io.to(`user:${userId}`).emit('notification', {
+        io.to(`user:${userId}`).emit('notification:new', {
             id: notification.id,
             content: notification.content,
             board_title: notification.boardTitle,

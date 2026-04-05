@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const updateProfileSchema = z.object({
     name: z.string().min(2).max(100).optional(),
     old_password: z.string().optional(),
-    new_password: z.string().min(6).max(100).optional(),
+    new_password: z.string().min(8).max(100).optional(),
 }).refine(
     (data) => {
         if (data.new_password && !data.old_password) return false;

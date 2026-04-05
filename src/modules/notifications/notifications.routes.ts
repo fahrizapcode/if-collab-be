@@ -12,7 +12,8 @@ notificationsRouter.get('/', async (req: AuthRequest, res: Response, next: NextF
         const notifications = await prisma.notification.findMany({
             where: { userId: req.userId },
             orderBy: { createdAt: 'desc' },
-            take: 50,
+            include: { actor: { select: { id: true, avatarData: true } } },
+            take: 20,
         });
         res.json({
             success: true,
@@ -21,6 +22,9 @@ notificationsRouter.get('/', async (req: AuthRequest, res: Response, next: NextF
                 content: n.content,
                 board_title: n.boardTitle,
                 read: n.read,
+                invitation_id: n.invitationId,
+                actor_id: n.actorId,
+                actor_has_avatar: !!n.actor?.avatarData,
                 created_at: n.createdAt,
             })),
         });

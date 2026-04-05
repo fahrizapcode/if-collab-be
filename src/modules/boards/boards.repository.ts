@@ -33,7 +33,7 @@ export const boardsRepository = {
                 },
                 activityLogs: {
                     orderBy: { createdAt: 'desc' },
-                    take: 20,
+                    take: 30, // Updated to 30
                     include: {
                         actor: { select: { id: true, name: true, nimNip: true } },
                         task: { select: { id: true, title: true } },
@@ -66,7 +66,7 @@ export const boardsRepository = {
                 },
                 activityLogs: {
                     orderBy: { createdAt: 'desc' },
-                    take: 50,
+                    take: 30, // Limit to 30
                     include: {
                         actor: { select: { id: true, name: true, nimNip: true } },
                         task: { select: { id: true, title: true } },
@@ -75,25 +75,36 @@ export const boardsRepository = {
             },
         }),
 
-    create: (data: { title: string; description?: string; deadline?: string; createdBy: string }) =>
-        prisma.board.create({
+    create: (data: { title: string; description?: string; deadline?: string; createdBy: string }) => {
+        const deadlineDate = (data.deadline && data.deadline.trim() !== "") ? new Date(data.deadline) : null;
+        return prisma.board.create({
             data: {
                 title: data.title,
                 description: data.description ?? '',
-                deadline: data.deadline ? new Date(data.deadline) : undefined,
+                deadline: (deadlineDate && !isNaN(deadlineDate.getTime())) ? deadlineDate : null,
                 createdBy: data.createdBy,
             },
-        }),
+        });
+    },
 
-    update: (id: string, data: { title?: string; description?: string; deadline?: string | null; lastActive?: Date }) =>
-        prisma.board.update({
+    update: (id: string, data: { title?: string; description?: string; deadline?: string | null; lastActive?: Date }) => {
+        let deadline: Date | null | undefined = undefined;
+        if (data.deadline === null) {
+            deadline = null;
+        } else if (data.deadline && data.deadline.trim() !== "") {
+            const d = new Date(data.deadline);
+            deadline = !isNaN(d.getTime()) ? d : undefined;
+        }
+
+        return prisma.board.update({
             where: { id },
             data: {
                 ...data,
-                deadline: data.deadline === null ? null : data.deadline ? new Date(data.deadline) : undefined,
+                deadline,
                 lastActive: data.lastActive ?? new Date(),
             },
-        }),
+        });
+    },
 
     delete: (id: string) => prisma.board.delete({ where: { id } }),
 
@@ -258,7 +269,7 @@ export const boardsRepository = {
     // ============================
     // ACTIVITY LOG
     // ============================
-    createActivityLog: (data: {
+    createActivityLog: async (data: {
         boardId: string;
         taskId?: string;
         taskTitle?: string;
@@ -266,16 +277,40 @@ export const boardsRepository = {
         fromColumnId?: string;
         toColumnId?: string;
         action: string;
-    }) => prisma.activityLog.create({ data }),
+    }) => {
+        const log = await prisma.activityLog.create({ data });
+        // Cleanup logs beyond the 30th latest
+        await cleanupActivityLogs(data.boardId);
+        return log;
+    },
 
     getActivityLogs: (boardId: string) =>
         prisma.activityLog.findMany({
             where: { boardId },
             orderBy: { createdAt: 'desc' },
-            take: 50,
+            take: 30, // Limit to 30
             include: {
                 actor: { select: { id: true, name: true, nimNip: true } },
                 task: { select: { id: true, title: true } },
             },
         }),
 };
+
+// ==============================
+// HELPERS
+// ==============================
+
+async function cleanupActivityLogs(boardId: string) {
+    const logs = await prisma.activityLog.findMany({
+        where: { boardId },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true }
+    });
+
+    if (logs.length > 30) {
+        const idsToDelete = logs.slice(30).map(l => l.id);
+        await prisma.activityLog.deleteMany({
+            where: { id: { in: idsToDelete } }
+        });
+    }
+}

@@ -94,7 +94,13 @@ export const adminService = {
             take: limit,
             orderBy: { lastActive: 'desc' },
             include: {
-                members: true,
+                members: {
+                    include: {
+                        user: {
+                            select: { name: true }
+                        }
+                    }
+                },
                 _count: {
                     select: { tasks: true }
                 }
@@ -177,10 +183,28 @@ export const adminService = {
     },
 
     async deleteUser(id: string) {
-        // Cascade deletion will be handled by Prisma if constraints are configured.
-        // Or we might need to manually handle things, but typically prisma handles it if onDelete: Cascade is present.
-        return await prisma.user.delete({
-            where: { id }
+        return await prisma.$transaction(async (tx) => {
+            // Delete related records that don't cascade automatically
+            await tx.activityLog.deleteMany({ where: { actorId: id } });
+            await tx.notification.deleteMany({ where: { actorId: id } });
+            await tx.invitation.deleteMany({ 
+                where: { 
+                    OR: [{ inviterId: id }, { inviteeId: id }] 
+                } 
+            });
+
+            // Handle tasks created by the user
+            // We delete them to satisfy the creator relation
+            await tx.task.deleteMany({ where: { createdBy: id } });
+
+            // Handle boards created by the user
+            // We delete them to satisfy the creator relation
+            await tx.board.deleteMany({ where: { createdBy: id } });
+
+            // Finally delete the user
+            return await tx.user.delete({
+                where: { id }
+            });
         });
     }
 };

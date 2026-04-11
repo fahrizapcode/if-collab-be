@@ -191,22 +191,27 @@ export const boardsRepository = {
         const oldIndex = task.order;
 
         if (fromColumnId === toColumnId) {
-            if (toIndex === undefined || toIndex === oldIndex) return;
+            let finalToIndex = toIndex;
+            const count = await prisma.task.count({ where: { columnId: fromColumnId } });
+            
+            if (finalToIndex === undefined || finalToIndex < 0) finalToIndex = count - 1;
+            if (finalToIndex >= count) finalToIndex = count - 1;
+            if (finalToIndex === oldIndex) return;
 
             // Shift others
-            if (toIndex > oldIndex) {
+            if (finalToIndex > oldIndex) {
                 await prisma.task.updateMany({
                     where: { columnId: fromColumnId, order: { gt: oldIndex, lte: toIndex } },
                     data: { order: { decrement: 1 } },
                 });
             } else {
                 await prisma.task.updateMany({
-                    where: { columnId: fromColumnId, order: { gte: toIndex, lt: oldIndex } },
+                    where: { columnId: fromColumnId, order: { gte: finalToIndex, lt: oldIndex } },
                     data: { order: { increment: 1 } },
                 });
             }
 
-            await prisma.task.update({ where: { id: taskId }, data: { order: toIndex } });
+            await prisma.task.update({ where: { id: taskId }, data: { order: finalToIndex } });
         } else {
             // Different column
             // 1. Decr orders in source column after oldIndex
@@ -215,7 +220,10 @@ export const boardsRepository = {
                 data: { order: { decrement: 1 } },
             });
 
-            const finalIndex = toIndex !== undefined ? toIndex : await prisma.task.count({ where: { columnId: toColumnId } });
+            const count = await prisma.task.count({ where: { columnId: toColumnId } });
+            let finalIndex = toIndex !== undefined ? toIndex : count;
+            if (finalIndex < 0) finalIndex = count;
+            if (finalIndex > count) finalIndex = count;
 
             // 2. Incr orders in target column at or after finalIndex
             await prisma.task.updateMany({

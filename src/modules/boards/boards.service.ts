@@ -492,6 +492,11 @@ export const boardsService = {
 
         const updated = await boardsRepository.updateMemberRole(boardId, memberId, role);
 
+        // Bug 14 Fix: If new role is leader and actor is leader, demote actor to manager
+        if (role === 'leader' && actor.role === 'leader' && memberId !== userId) {
+            await boardsRepository.updateMemberRole(boardId, userId, 'manager');
+        }
+
         // Activity log
         const log = await boardsRepository.createActivityLog({
             boardId,
@@ -501,6 +506,11 @@ export const boardsService = {
 
         const io = getIO();
         io.to(`board:${boardId}`).emit('member:updated', { memberId, role, log });
+
+        // If actor was demoted, emit that too
+        if (role === 'leader' && actor.role === 'leader' && memberId !== userId) {
+            io.to(`board:${boardId}`).emit('member:updated', { memberId: userId, role: 'manager', log });
+        }
 
         return { member: updated, log };
     },

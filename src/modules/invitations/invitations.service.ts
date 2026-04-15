@@ -105,7 +105,7 @@ export const invitationsService = {
             });
 
             // Activity Log
-            await boardsRepository.createActivityLog({
+            const log = await boardsRepository.createActivityLog({
                 boardId: invitation.boardId,
                 actorId: userId,
                 action: 'member_added',
@@ -115,7 +115,7 @@ export const invitationsService = {
             try {
                 const io = getIO();
                 const member = await boardsRepository.findMember(invitation.boardId, userId);
-                io.to(`board:${invitation.boardId}`).emit('member:added', { member });
+                io.to(`board:${invitation.boardId}`).emit('member:added', { member, log });
             } catch (_) { /* */ }
         } else {
             await prisma.$transaction(async (tx) => {

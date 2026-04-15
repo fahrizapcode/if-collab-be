@@ -156,13 +156,24 @@ export const boardsService = {
         await boardsRepository.update(boardId, dto);
 
         // Activity log
-        await boardsRepository.createActivityLog({
+        const log = await boardsRepository.createActivityLog({
             boardId,
             actorId: userId,
             action: 'board_updated',
         });
 
-        return boardsRepository.findById(boardId).then(serializeBoard);
+        const updatedBoard = await boardsRepository.findById(boardId).then(serializeBoard);
+
+        try {
+            const io = getIO();
+            io.to(`board:${boardId}`).emit('board:updated', { 
+                boardId, 
+                updates: dto, 
+                log 
+            });
+        } catch (_) { /* socket may not be initialized in tests */ }
+
+        return updatedBoard;
     },
 
     async delete(boardId: string, userId: string) {
@@ -173,6 +184,11 @@ export const boardsService = {
         if (!member || member.role !== 'leader') {
             throw new AppError('Hanya Ketua (leader) yang bisa menghapus proyek', 403);
         }
+
+        try {
+            const io = getIO();
+            io.to(`board:${boardId}`).emit('board:deleted', { boardId });
+        } catch (_) { /* socket may not be initialized in tests */ }
 
         await boardsRepository.delete(boardId);
     },
@@ -200,6 +216,15 @@ export const boardsService = {
         });
 
         await boardsRepository.touchLastActive(boardId);
+
+        try {
+            const io = getIO();
+            io.to(`board:${boardId}`).emit('column:added', { 
+                column: { ...col, taskIds: [] }, 
+                log 
+            });
+        } catch (_) { /* socket may not be initialized in tests */ }
+
         return { column: col, log };
     },
 
@@ -251,6 +276,8 @@ export const boardsService = {
 
         await boardsRepository.deleteColumn(columnId);
 
+        const firstCol = board.columns.find((c: any) => c.id !== columnId);
+
         // Activity log
         await boardsRepository.createActivityLog({
             boardId,
@@ -259,6 +286,14 @@ export const boardsService = {
         });
 
         await boardsRepository.touchLastActive(boardId);
+
+        try {
+            const io = getIO();
+            io.to(`board:${boardId}`).emit('column:deleted', { 
+                columnId, 
+                targetColumnId: firstCol?.id 
+            });
+        } catch (_) { /* */ }
     },
 
     async reorderColumns(boardId: string, columnIds: string[], userId: string) {
@@ -271,6 +306,14 @@ export const boardsService = {
         }
 
         await boardsRepository.reorderColumns(columnIds);
+
+        try {
+            const io = getIO();
+            io.to(`board:${boardId}`).emit('column:reordered', { 
+                columnOrder: columnIds 
+            });
+        } catch (_) { /* */ }
+
         return boardsRepository.findById(boardId).then(serializeBoard);
     },
 
@@ -551,7 +594,7 @@ export const boardsService = {
 
         try {
             const io = getIO();
-            io.to(`board:${boardId}`).emit('member:removed', { userId: memberId, log });
+            io.to(`board:${boardId}`).emit('member:removed', { boardId, userId: memberId, log });
         } catch (_) { /* */ }
         return { log, userId: memberId };
     },

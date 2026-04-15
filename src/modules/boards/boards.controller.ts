@@ -123,8 +123,8 @@ export const boardsController = {
 
     async removeMember(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
         try {
-            await boardsService.removeMember(req.params['id'] as string, req.params['uid'] as string, req.userId!);
-            res.json({ success: true, message: 'Anggota berhasil dikeluarkan' });
+            const result = await boardsService.removeMember(req.params['id'] as string, req.params['uid'] as string, req.userId!);
+            res.json({ success: true, message: 'Anggota berhasil dikeluarkan', data: result });
         } catch (err) { next(err); }
     },
 

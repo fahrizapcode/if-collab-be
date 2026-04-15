@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { usersRepository } from './users.repository';
 import { AppError } from '../../middleware/errorHandler';
 import { UpdateProfileDto } from './users.schema';
+import { getIO } from '../../sockets';
 
 export const usersService = {
     async updateProfile(userId: string, dto: UpdateProfileDto) {
@@ -19,7 +20,8 @@ export const usersService = {
         }
 
         const updated = await usersRepository.update(userId, updateData);
-        return {
+        
+        const result = {
             id: updated.id,
             name: updated.name,
             nim_nip: updated.nimNip,
@@ -27,12 +29,33 @@ export const usersService = {
             has_avatar: !!updated.avatarData,
             last_active: updated.lastActive,
         };
+
+        try {
+            const io = getIO();
+            io.emit('user:updated', result);
+        } catch (_) { /* */ }
+
+        return result;
     },
 
     async uploadAvatar(userId: string, buffer: Buffer) {
         console.log(`[User] Uploading avatar for user ${userId}, buffer size: ${buffer.length} bytes`);
         const updated = await usersRepository.update(userId, { avatarData: buffer });
-        console.log(`[User] Updated avatar for user ${updated.id}, DB has avatarData: ${!!updated.avatarData}`);
+        
+        const result = {
+            id: updated.id,
+            name: updated.name,
+            nim_nip: updated.nimNip,
+            general_role: updated.generalRole,
+            has_avatar: !!updated.avatarData,
+            last_active: updated.lastActive,
+        };
+
+        try {
+            const io = getIO();
+            io.emit('user:updated', result);
+        } catch (_) { /* */ }
+
         return { message: 'Avatar berhasil diupload', has_avatar: !!updated.avatarData };
     },
 

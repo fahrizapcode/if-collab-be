@@ -141,7 +141,14 @@ export const boardsService = {
         // Add creator as leader
         await boardsRepository.addMember(board.id, userId, 'leader');
 
-        return boardsRepository.findById(board.id).then(serializeBoard);
+        const newBoard = await boardsRepository.findById(board.id).then(serializeBoard);
+
+        try {
+            const io = getIO();
+            io.emit('board:added', newBoard);
+        } catch (_) { /* */ }
+
+        return newBoard;
     },
 
     async update(boardId: string, dto: UpdateBoardDto, userId: string) {
@@ -171,6 +178,8 @@ export const boardsService = {
                 updates: dto, 
                 log 
             });
+            // Also emit global update for admin tables
+            io.emit('board:updated_global', { boardId, updates: updatedBoard });
         } catch (_) { /* socket may not be initialized in tests */ }
 
         return updatedBoard;
@@ -187,7 +196,8 @@ export const boardsService = {
 
         try {
             const io = getIO();
-            io.to(`board:${boardId}`).emit('board:deleted', { boardId });
+            // Changed to global io.emit to reach dashboards/admin views
+            io.emit('board:deleted', { boardId });
         } catch (_) { /* socket may not be initialized in tests */ }
 
         await boardsRepository.delete(boardId);

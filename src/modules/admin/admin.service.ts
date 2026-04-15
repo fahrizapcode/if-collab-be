@@ -1,6 +1,7 @@
 import { prisma } from '../../config/database';
 import bcrypt from 'bcryptjs';
 import { AppError } from '../../middleware/errorHandler';
+import { getIO } from '../../sockets';
 
 export const adminService = {
     async getStats() {
@@ -109,6 +110,11 @@ export const adminService = {
     },
 
     async deleteBoard(boardId: string) {
+        try {
+            const io = getIO();
+            io.emit('board:deleted', { boardId });
+        } catch (_) { /* */ }
+
         return await prisma.board.delete({
             where: { id: boardId }
         });
@@ -136,7 +142,7 @@ export const adminService = {
             }
         });
 
-        return { 
+        const result = { 
             id: user.id,
             name: user.name,
             nim_nip: user.nimNip,
@@ -144,6 +150,13 @@ export const adminService = {
             createdAt: user.createdAt,
             has_avatar: false 
         };
+
+        try {
+            const io = getIO();
+            io.emit('user:updated', result);
+        } catch (_) { /* */ }
+
+        return result;
     },
 
     async updateUser(id: string, data: any) {
@@ -169,20 +182,34 @@ export const adminService = {
                 name: true,
                 nimNip: true,
                 generalRole: true,
-                avatarData: true
+                avatarData: true,
+                lastActive: true,
             }
         });
 
-        return {
+        const result = {
             id: user.id,
             name: user.name,
             nim_nip: user.nimNip,
             general_role: user.generalRole,
-            has_avatar: !!(user.avatarData && user.avatarData.length > 0)
+            has_avatar: !!(user.avatarData && user.avatarData.length > 0),
+            last_active: user.lastActive
         };
+
+        try {
+            const io = getIO();
+            io.emit('user:updated', result);
+        } catch (_) { /* */ }
+
+        return result;
     },
 
     async deleteUser(id: string) {
+        try {
+            const io = getIO();
+            io.to(`user:${id}`).emit('user:deleted', { message: 'Akun anda telah dihapus oleh Admin' });
+        } catch (_) { /* */ }
+
         return await prisma.$transaction(async (tx) => {
             // Delete related records that don't cascade automatically
             await tx.activityLog.deleteMany({ where: { actorId: id } });
